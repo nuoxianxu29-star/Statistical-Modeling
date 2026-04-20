@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+<Folder>
+  <name>Base and Truck Stops</name>
+  <Placemark>
+    <name>Base Station</name>
+    <description>Starting point - coordinates: 759172, 2579426</description>
+    <Point>
+      <coordinates>113.534100,23.303862,0</coordinates>
+    </Point>
+  </Placemark>
+  <Placemark>
+    <name>Truck Stop Region 1</name>
+    <description>Truck position for Region 1</description>
+    <Point>
+      <coordinates>113.561350,23.329364,0</coordinates>
+    </Point>
+  </Placemark>
+  <Placemark>
+    <name>Truck Stop Region 2</name>
+    <description>Truck position for Region 2</description>
+    <Point>
+      <coordinates>113.554491,23.264461,0</coordinates>
+    </Point>
+  </Placemark>
+  <Placemark>
+    <name>Truck Stop Region 3</name>
+    <description>Truck position for Region 3</description>
+    <Point>
+      <coordinates>113.498111,23.394988,0</coordinates>
+    </Point>
+  </Placemark>
+</Folder>
+</kml>
