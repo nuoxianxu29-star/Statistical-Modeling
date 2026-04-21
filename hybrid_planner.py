@@ -1,12 +1,5 @@
 """
 无人机任务规划系统 - 直接飞行判断 + 六边形划分
-================================================
-逻辑：
-1. 加载林斑数据
-2. 计算整个区域的总能耗
-3. 判断能否直接飞
-4. 能直接飞 → 不划分
-5. 不能飞 → 六边形划分
 """
 
 import numpy as np
@@ -15,30 +8,28 @@ from shapely.ops import unary_union, nearest_points
 from shapely.affinity import rotate
 import geopandas as gpd
 import math
+import matplotlib
+matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import warnings
 warnings.filterwarnings('ignore')
 
-plt.rcParams['font.family'] = 'Arial'
-plt.rcParams['font.size'] = 11
-
 
 UAV_BATTERY = 1000000000000  # J
-FLY_DISTANCE = 5             # m
-TURN_DISTANCE = 5            # m
+FLY_DISTANCE = 5
+TURN_DISTANCE = 5
 
-HORIZ_SPEED = 6              # m/s
-HORIZ_POWER = 15250          # W
-CLIMB_SPEED = 2.0            # m/s
-CLIMB_POWER = 25160          # W
-DESCENT_SPEED = 2.0          # m/s
-DESCENT_POWER = 19825        # W
+HORIZ_SPEED = 6
+HORIZ_POWER = 15250
+CLIMB_SPEED = 2.0
+CLIMB_POWER = 25160
+DESCENT_SPEED = 2.0
+DESCENT_POWER = 19825
 
 WORKING_CRS = "EPSG:32649"
 
 
 def calculate_energy(path_length, cruise_altitude=100):
-    """计算能耗"""
     climb_energy = cruise_altitude * CLIMB_POWER / CLIMB_SPEED
     cruise_energy = path_length * HORIZ_POWER / HORIZ_SPEED
     descent_energy = cruise_altitude * DESCENT_POWER / DESCENT_SPEED
@@ -46,7 +37,6 @@ def calculate_energy(path_length, cruise_altitude=100):
 
 
 def generate_snake_path(geom, angle, swath_width):
-    """生成蛇形路径并返回长度"""
     rotated_geom = rotate(geom, -angle, origin='centroid')
     rotated_minx, rotated_miny, rotated_maxx, rotated_maxy = rotated_geom.bounds
 
@@ -80,10 +70,7 @@ def generate_snake_path(geom, angle, swath_width):
     return path.length
 
 
-def HexagonalGriding(fields, R_prime, road_network, step=50):
-    """
-    六边形网格划分
-    """
+def HexagonalGriding(fields, R_prime, road_network, step=100):
     print("\n    [六边形划分]")
 
     if hasattr(fields, 'geometry'):
@@ -111,7 +98,6 @@ def HexagonalGriding(fields, R_prime, road_network, step=50):
     print(f"      初始网格: {len(grid_centers)}")
 
     def isCoveringField(center, field_geom, R=R_prime):
-        """检查六边形是否覆盖农田"""
         cx, cy = center
         hex_points = []
         for k in range(6):
@@ -129,8 +115,10 @@ def HexagonalGriding(fields, R_prime, road_network, step=50):
     min_count = len(valid_centers)
 
     print(f"      优化网格位置...")
-    for dx in range(0, int(math.sqrt(3) * R_prime), step):
-        for dy in range(0, int(1.5 * R_prime), step):
+    dx_range = range(0, int(math.sqrt(3) * R_prime), step)
+    dy_range = range(0, int(1.5 * R_prime), step)
+    for dx in dx_range:
+        for dy in dy_range:
             shifted = [(c[0] + dx, c[1] + dy) for c in grid_centers]
             valid = [c for c in shifted if isCoveringField(c, fields_geom)]
             if len(valid) < min_count:
@@ -153,64 +141,48 @@ def HexagonalGriding(fields, R_prime, road_network, step=50):
 
 
 def visualize(grid_centers, anchors, forest_gdf, road_gdf, R_prime, output_path):
-    """可视化六边形划分结果"""
     print("\n    [生成可视化...]")
 
-    try:
-        fig, ax = plt.subplots(1, 1, figsize=(14, 12))
+    hex_gdf = gpd.GeoDataFrame(geometry=[
+        ShapelyPolygon([
+            (center[0] + R_prime * math.cos(math.radians(60 * k + 30)),
+             center[1] + R_prime * math.sin(math.radians(60 * k + 30)))
+            for k in range(6)
+        ])
+        for center in grid_centers
+    ], crs=WORKING_CRS)
 
-        print("      绘制林斑...")
-        forest_gdf.boundary.plot(ax=ax, color='green', linewidth=1, alpha=0.8)
-        forest_gdf.plot(ax=ax, color='lightgreen', alpha=0.3)
+    anchor_gdf = gpd.GeoDataFrame(geometry=[Point(a) for a in anchors], crs=WORKING_CRS)
 
-        print("      绘制道路...")
-        road_gdf.plot(ax=ax, color='gray', linewidth=1.5, alpha=0.6)
+    line_gdf = gpd.GeoDataFrame(geometry=[
+        LineString([grid_centers[i], anchors[i]])
+        for i in range(len(grid_centers))
+    ], crs=WORKING_CRS)
 
-        print("      绘制六边形...")
-        for center in grid_centers:
-            cx, cy = center
-            hex_points = []
-            for k in range(6):
-                angle = math.radians(60 * k + 30)
-                px = cx + R_prime * math.cos(angle)
-                py = cy + R_prime * math.sin(angle)
-                hex_points.append((px, py))
-            hex_poly = ShapelyPolygon(hex_points)
-            x, y = hex_poly.exterior.xy
-            ax.fill(x, y, color='blue', alpha=0.2, edgecolor='blue', linewidth=1)
+    print("      绑定数据...")
+    fig, ax = plt.subplots(1, 1, figsize=(14, 12))
 
-        print("      绘制锚点...")
-        anchors_arr = np.array(anchors)
-        ax.scatter(anchors_arr[:, 0], anchors_arr[:, 1],
-                  c='red', s=80, marker='^', edgecolor='white', linewidth=1.5,
-                  label=f'Anchors (n={len(anchors)})', zorder=5)
+    forest_gdf.boundary.plot(ax=ax, color='green', linewidth=1)
+    road_gdf.plot(ax=ax, color='gray', linewidth=1, alpha=0.6)
+    hex_gdf.boundary.plot(ax=ax, color='blue', linewidth=1, alpha=0.5)
+    anchor_gdf.plot(ax=ax, color='red', markersize=80, marker='^')
+    line_gdf.plot(ax=ax, color='red', linewidth=0.8, alpha=0.4, linestyle='--')
 
-        print("      绘制连线...")
-        for i, center in enumerate(grid_centers):
-            ax.plot([center[0], anchors[i][0]], [center[1], anchors[i][1]],
-                   'r--', linewidth=0.8, alpha=0.4)
+    ax.set_xlabel('Easting (m)', fontsize=12)
+    ax.set_ylabel('Northing (m)', fontsize=12)
+    ax.set_title('Hexagonal Grid Partitioning Result', fontsize=14, fontweight='bold')
+    ax.set_aspect('equal')
+    ax.grid(True, alpha=0.3, linestyle='--')
 
-        ax.set_xlabel('Easting (m)', fontsize=12)
-        ax.set_ylabel('Northing (m)', fontsize=12)
-        ax.set_title('Hexagonal Grid Partitioning Result', fontsize=14, fontweight='bold')
-        ax.legend(loc='upper right', fontsize=10)
-        ax.set_aspect('equal')
-        ax.grid(True, alpha=0.3, linestyle='--')
+    info_text = f'Hexagon Radius: {R_prime}m\nGrid Count: {len(grid_centers)}\nAnchors: {len(anchors)}'
+    ax.text(0.02, 0.02, info_text, transform=ax.transAxes, fontsize=10,
+           verticalalignment='bottom',
+           bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.8))
 
-        info_text = f'Hexagon Radius: {R_prime}m\nGrid Count: {len(grid_centers)}\nAnchors: {len(anchors)}'
-        ax.text(0.02, 0.02, info_text, transform=ax.transAxes, fontsize=10,
-               verticalalignment='bottom',
-               bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.8))
-
-        plt.tight_layout()
-        plt.savefig(output_path, dpi=300, bbox_inches='tight')
-        plt.close()
-        print(f"      图片已保存: {output_path}")
-
-    except Exception as e:
-        print(f"      错误: {e}")
-        import traceback
-        traceback.print_exc()
+    print("      保存图片...")
+    fig.savefig(output_path, dpi=150)
+    plt.close(fig)
+    print(f"      完成: {output_path}")
 
 
 def main():
@@ -280,17 +252,9 @@ def main():
     else:
         print(f"    ✗ 不能直接飞行，需要划分")
 
-    normal_battery = 7749000
-    can_direct_fly_normal = energy <= normal_battery
-    print(f"\n  使用正常电池容量 {normal_battery} J:")
-    if can_direct_fly_normal:
-        print(f"    ✓ 可以直接飞行")
-    else:
-        print(f"    ✗ 不能直接飞行，需要划分")
-
-    if not can_direct_fly_normal:
+    if not can_direct_fly:
         print("\n[5] 执行六边形划分...")
-        R_prime = 500
+        R_prime = 2000
         grid_centers, anchors = HexagonalGriding(forest_gdf, R_prime, road_union)
 
         print("\n    [划分结果]")
@@ -298,9 +262,30 @@ def main():
         print(f"      网格数量: {len(grid_centers)}")
         print(f"      锚点数量: {len(anchors)}")
 
-        print("\n[6] 生成可视化...")
-        visualize(grid_centers, anchors, forest_gdf, road_gdf, R_prime,
-                 'images/hex_grid_result.png')
+        print("\n[6] 保存结果数据...")
+        hex_gdf = gpd.GeoDataFrame(geometry=[
+            ShapelyPolygon([
+                (center[0] + R_prime * math.cos(math.radians(60 * k + 30)),
+                 center[1] + R_prime * math.sin(math.radians(60 * k + 30)))
+                for k in range(6)
+            ])
+            for center in grid_centers
+        ], crs=WORKING_CRS)
+
+        anchor_gdf = gpd.GeoDataFrame(geometry=[Point(a) for a in anchors], crs=WORKING_CRS)
+
+        line_gdf = gpd.GeoDataFrame(geometry=[
+            LineString([grid_centers[i], anchors[i]])
+            for i in range(len(grid_centers))
+        ], crs=WORKING_CRS)
+
+        hex_gdf.to_file('output/hex_grids.shp')
+        anchor_gdf.to_file('output/hex_anchors.shp')
+        line_gdf.to_file('output/hex_lines.shp')
+
+        print("      已保存: output/hex_grids.shp (六边形)")
+        print("      已保存: output/hex_anchors.shp (锚点)")
+        print("      已保存: output/hex_lines.shp (连接线)")
 
     print("\n" + "=" * 60)
 
