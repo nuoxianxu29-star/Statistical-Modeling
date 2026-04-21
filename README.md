@@ -1,2 +1,0 @@
-# Statistical-Modeling
-Statistical Modeling
